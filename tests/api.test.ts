@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
+import { POST as signUp } from "@/app/api/auth/signup/route";
 import {
   GET as getBook,
   PATCH as patchBook,
@@ -22,9 +23,16 @@ import type { Book, Note } from "@/store/schema";
 import { resetStore } from "@/store/store";
 
 const API_URL = "http://localhost:3000";
+let sessionCookie = "";
+
+function apiRequest(url: string, init: RequestInit = {}): Request {
+  const headers = new Headers(init.headers);
+  if (sessionCookie) headers.set("Cookie", sessionCookie);
+  return new Request(url, { ...init, headers });
+}
 
 function jsonRequest(url: string, method: string, body: unknown): Request {
-  return new Request(`${API_URL}${url}`, {
+  return apiRequest(`${API_URL}${url}`, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -32,7 +40,7 @@ function jsonRequest(url: string, method: string, body: unknown): Request {
 }
 
 function malformedRequest(url: string, method = "POST"): Request {
-  return new Request(`${API_URL}${url}`, {
+  return apiRequest(`${API_URL}${url}`, {
     method,
     headers: { "Content-Type": "application/json" },
     body: "{",
@@ -57,13 +65,22 @@ async function assertError(response: Response, status: number): Promise<void> {
   assert.ok(typeof body.error === "string" && body.error.length > 0);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   resetStore();
+  sessionCookie = "";
+  const response = await signUp(
+    jsonRequest("/api/auth/signup", "POST", {
+      email: "reader@example.test",
+      password: "synthetic-password",
+    }),
+  );
+  assert.equal(response.status, 201);
+  sessionCookie = response.headers.get("set-cookie")!.split(";", 1)[0];
 });
 
 describe("books collection routes", () => {
   it("lists the seeded books in reading-list order", async () => {
-    const response = await getBooks();
+    const response = await getBooks(apiRequest(`${API_URL}/api/books`));
     assert.equal(response.status, 200);
 
     const books = await responseBody<Book[]>(response);
@@ -99,12 +116,12 @@ describe("books collection routes", () => {
     assert.ok(!Number.isNaN(Date.parse(book.addedAt)));
 
     const stored = await getBook(
-      new Request(`${API_URL}/api/books/5`),
+      apiRequest(`${API_URL}/api/books/5`),
       bookContext("5"),
     );
     assert.deepEqual(await responseBody<Book>(stored), book);
 
-    const list = await responseBody<Book[]>(await getBooks());
+    const list = await responseBody<Book[]>(await getBooks(apiRequest(`${API_URL}/api/books`)));
     assert.equal(list[0].id, book.id);
   });
 
@@ -144,7 +161,7 @@ describe("books collection routes", () => {
       );
     }
 
-    const books = await responseBody<Book[]>(await getBooks());
+    const books = await responseBody<Book[]>(await getBooks(apiRequest(`${API_URL}/api/books`)));
     assert.equal(books.length, 4);
   });
 });
@@ -152,7 +169,7 @@ describe("books collection routes", () => {
 describe("book item routes", () => {
   it("gets one book and distinguishes invalid ids from missing books", async () => {
     const response = await getBook(
-      new Request(`${API_URL}/api/books/2`),
+      apiRequest(`${API_URL}/api/books/2`),
       bookContext("2"),
     );
     assert.equal(response.status, 200);
@@ -161,7 +178,7 @@ describe("book item routes", () => {
     for (const id of ["0", "-1", "1.5", "01", "not-a-number"]) {
       await assertError(
         await getBook(
-          new Request(`${API_URL}/api/books/${id}`),
+          apiRequest(`${API_URL}/api/books/${id}`),
           bookContext(id),
         ),
         400,
@@ -170,7 +187,7 @@ describe("book item routes", () => {
 
     await assertError(
       await getBook(
-        new Request(`${API_URL}/api/books/999`),
+        apiRequest(`${API_URL}/api/books/999`),
         bookContext("999"),
       ),
       404,
@@ -180,7 +197,7 @@ describe("book item routes", () => {
   it("updates only the supplied fields and persists the result", async () => {
     const before = await responseBody<Book>(
       await getBook(
-        new Request(`${API_URL}/api/books/2`),
+        apiRequest(`${API_URL}/api/books/2`),
         bookContext("2"),
       ),
     );
@@ -203,7 +220,7 @@ describe("book item routes", () => {
 
     const stored = await responseBody<Book>(
       await getBook(
-        new Request(`${API_URL}/api/books/2`),
+        apiRequest(`${API_URL}/api/books/2`),
         bookContext("2"),
       ),
     );
@@ -253,7 +270,7 @@ describe("book item routes", () => {
     );
 
     const deleted = await deleteBook(
-      new Request(`${API_URL}/api/books/${created.id}`, { method: "DELETE" }),
+      apiRequest(`${API_URL}/api/books/${created.id}`, { method: "DELETE" }),
       bookContext(String(created.id)),
     );
     assert.equal(deleted.status, 204);
@@ -261,14 +278,14 @@ describe("book item routes", () => {
 
     await assertError(
       await getBook(
-        new Request(`${API_URL}/api/books/${created.id}`),
+        apiRequest(`${API_URL}/api/books/${created.id}`),
         bookContext(String(created.id)),
       ),
       404,
     );
     await assertError(
       await deleteBook(
-        new Request(`${API_URL}/api/books/${created.id}`, { method: "DELETE" }),
+        apiRequest(`${API_URL}/api/books/${created.id}`, { method: "DELETE" }),
         bookContext(String(created.id)),
       ),
       404,
@@ -285,12 +302,12 @@ describe("book item routes", () => {
     assert.equal(next.id, created.id + 1);
 
     const removeSeeded = await deleteBook(
-      new Request(`${API_URL}/api/books/1`, { method: "DELETE" }),
+      apiRequest(`${API_URL}/api/books/1`, { method: "DELETE" }),
       bookContext("1"),
     );
     assert.equal(removeSeeded.status, 204);
     const notes = await responseBody<Note[]>(
-      await getNotes(new Request(`${API_URL}/api/notes`)),
+      await getNotes(apiRequest(`${API_URL}/api/notes`)),
     );
     assert.ok(notes.every((note) => note.bookId !== 1));
   });
@@ -298,12 +315,12 @@ describe("book item routes", () => {
 
 describe("notes collection routes", () => {
   it("lists all notes or only the notes for one book", async () => {
-    const all = await getNotes(new Request(`${API_URL}/api/notes`));
+    const all = await getNotes(apiRequest(`${API_URL}/api/notes`));
     assert.equal(all.status, 200);
     assert.equal((await responseBody<Note[]>(all)).length, 3);
 
     const filtered = await getNotes(
-      new Request(`${API_URL}/api/notes?bookId=1`),
+      apiRequest(`${API_URL}/api/notes?bookId=1`),
     );
     assert.equal(filtered.status, 200);
     const notes = await responseBody<Note[]>(filtered);
@@ -311,11 +328,11 @@ describe("notes collection routes", () => {
     assert.ok(notes.every((note) => note.bookId === 1));
 
     await assertError(
-      await getNotes(new Request(`${API_URL}/api/notes?bookId=bad`)),
+      await getNotes(apiRequest(`${API_URL}/api/notes?bookId=bad`)),
       400,
     );
     await assertError(
-      await getNotes(new Request(`${API_URL}/api/notes?bookId=999`)),
+      await getNotes(apiRequest(`${API_URL}/api/notes?bookId=999`)),
       404,
     );
   });
@@ -337,7 +354,7 @@ describe("notes collection routes", () => {
     assert.ok(!Number.isNaN(Date.parse(note.createdAt)));
 
     const stored = await getNote(
-      new Request(`${API_URL}/api/notes/4`),
+      apiRequest(`${API_URL}/api/notes/4`),
       noteContext("4"),
     );
     assert.deepEqual(await responseBody<Note>(stored), note);
@@ -352,7 +369,7 @@ describe("notes collection routes", () => {
     assert.equal((await responseBody<Note>(withoutPage)).page, null);
 
     const filtered = await responseBody<Note[]>(
-      await getNotes(new Request(`${API_URL}/api/notes?bookId=2`)),
+      await getNotes(apiRequest(`${API_URL}/api/notes?bookId=2`)),
     );
     assert.equal(filtered.length, 3);
   });
@@ -392,7 +409,7 @@ describe("notes collection routes", () => {
 describe("note item routes", () => {
   it("gets one note and handles invalid or missing ids", async () => {
     const response = await getNote(
-      new Request(`${API_URL}/api/notes/1`),
+      apiRequest(`${API_URL}/api/notes/1`),
       noteContext("1"),
     );
     assert.equal(response.status, 200);
@@ -401,7 +418,7 @@ describe("note item routes", () => {
     for (const id of ["0", "-1", "1.5", "01", "not-a-number"]) {
       await assertError(
         await getNote(
-          new Request(`${API_URL}/api/notes/${id}`),
+          apiRequest(`${API_URL}/api/notes/${id}`),
           noteContext(id),
         ),
         400,
@@ -410,7 +427,7 @@ describe("note item routes", () => {
 
     await assertError(
       await getNote(
-        new Request(`${API_URL}/api/notes/999`),
+        apiRequest(`${API_URL}/api/notes/999`),
         noteContext("999"),
       ),
       404,
@@ -420,7 +437,7 @@ describe("note item routes", () => {
   it("updates note text and clears its page", async () => {
     const before = await responseBody<Note>(
       await getNote(
-        new Request(`${API_URL}/api/notes/1`),
+        apiRequest(`${API_URL}/api/notes/1`),
         noteContext("1"),
       ),
     );
@@ -441,7 +458,7 @@ describe("note item routes", () => {
 
     const stored = await responseBody<Note>(
       await getNote(
-        new Request(`${API_URL}/api/notes/1`),
+        apiRequest(`${API_URL}/api/notes/1`),
         noteContext("1"),
       ),
     );
@@ -481,7 +498,7 @@ describe("note item routes", () => {
 
   it("deletes a note and then reports it as missing", async () => {
     const response = await deleteNote(
-      new Request(`${API_URL}/api/notes/1`, { method: "DELETE" }),
+      apiRequest(`${API_URL}/api/notes/1`, { method: "DELETE" }),
       noteContext("1"),
     );
     assert.equal(response.status, 204);
@@ -489,21 +506,21 @@ describe("note item routes", () => {
 
     await assertError(
       await getNote(
-        new Request(`${API_URL}/api/notes/1`),
+        apiRequest(`${API_URL}/api/notes/1`),
         noteContext("1"),
       ),
       404,
     );
     await assertError(
       await deleteNote(
-        new Request(`${API_URL}/api/notes/1`, { method: "DELETE" }),
+        apiRequest(`${API_URL}/api/notes/1`, { method: "DELETE" }),
         noteContext("1"),
       ),
       404,
     );
 
     const notes = await responseBody<Note[]>(
-      await getNotes(new Request(`${API_URL}/api/notes`)),
+      await getNotes(apiRequest(`${API_URL}/api/notes`)),
     );
     assert.equal(notes.length, 2);
   });

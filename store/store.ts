@@ -1,3 +1,4 @@
+import { resetAuthStore } from "./auth";
 import * as library from "./library";
 import type {
   Book,
@@ -11,7 +12,7 @@ import type {
 import { seedLibrary } from "./seed";
 
 type StoreState = {
-  library: Library;
+  libraries: Map<number, Library>;
   nextBookId: number;
   nextNoteId: number;
 };
@@ -20,17 +21,8 @@ const globalStore = globalThis as typeof globalThis & {
   __bookshelfStore?: StoreState;
 };
 
-function nextId(rows: { id: number }[]): number {
-  return rows.reduce((highest, row) => Math.max(highest, row.id), 0) + 1;
-}
-
 function freshState(): StoreState {
-  const seed = seedLibrary();
-  return {
-    library: seed,
-    nextBookId: nextId(seed.books),
-    nextNoteId: nextId(seed.notes),
-  };
+  return { libraries: new Map(), nextBookId: 1, nextNoteId: 1 };
 }
 
 function state(): StoreState {
@@ -38,65 +30,114 @@ function state(): StoreState {
   return globalStore.__bookshelfStore;
 }
 
-export function listBooks(): Book[] {
-  return library.listBooks(state().library);
+export function initializeLibrary(accountId: number): void {
+  const current = state();
+  if (current.libraries.has(accountId)) return;
+
+  const seed = seedLibrary();
+  const bookIds = new Map<number, number>();
+  const books = seed.books.map((book) => {
+    const id = current.nextBookId++;
+    bookIds.set(book.id, id);
+    return { ...book, id };
+  });
+  const notes = seed.notes.map((note) => ({
+    ...note,
+    id: current.nextNoteId++,
+    bookId: bookIds.get(note.bookId)!,
+  }));
+  current.libraries.set(accountId, { books, notes });
 }
 
-export function getBook(id: number): Book | null {
-  return library.getBook(state().library, id);
+function accountLibrary(accountId: number): Library {
+  initializeLibrary(accountId);
+  return state().libraries.get(accountId)!;
 }
 
-export function createBook(input: CreateBookInput): Book {
+function replaceLibrary(accountId: number, next: Library): void {
+  state().libraries.set(accountId, next);
+}
+
+export function listBooks(accountId: number): Book[] {
+  return library.listBooks(accountLibrary(accountId));
+}
+
+export function getBook(accountId: number, id: number): Book | null {
+  return library.getBook(accountLibrary(accountId), id);
+}
+
+export function createBook(accountId: number, input: CreateBookInput): Book {
+  const currentLibrary = accountLibrary(accountId);
   const current = state();
   const id = current.nextBookId++;
-  current.library = library.createBook(current.library, input, id);
-  return library.getBook(current.library, id)!;
+  replaceLibrary(
+    accountId,
+    library.createBook(currentLibrary, input, id),
+  );
+  return library.getBook(accountLibrary(accountId), id)!;
 }
 
-export function updateBook(id: number, input: UpdateBookInput): Book | null {
-  const current = state();
-  if (!library.getBook(current.library, id)) return null;
-  current.library = library.updateBook(current.library, id, input);
-  return library.getBook(current.library, id);
+export function updateBook(
+  accountId: number,
+  id: number,
+  input: UpdateBookInput,
+): Book | null {
+  if (!getBook(accountId, id)) return null;
+  replaceLibrary(
+    accountId,
+    library.updateBook(accountLibrary(accountId), id, input),
+  );
+  return getBook(accountId, id);
 }
 
-export function deleteBook(id: number): boolean {
-  const current = state();
-  if (!library.getBook(current.library, id)) return false;
-  current.library = library.deleteBook(current.library, id);
+export function deleteBook(accountId: number, id: number): boolean {
+  if (!getBook(accountId, id)) return false;
+  replaceLibrary(accountId, library.deleteBook(accountLibrary(accountId), id));
   return true;
 }
 
-export function listNotes(bookId?: number): Note[] {
-  return library.listNotes(state().library, bookId);
+export function listNotes(accountId: number, bookId?: number): Note[] {
+  return library.listNotes(accountLibrary(accountId), bookId);
 }
 
-export function getNote(id: number): Note | null {
-  return library.getNote(state().library, id);
+export function getNote(accountId: number, id: number): Note | null {
+  return library.getNote(accountLibrary(accountId), id);
 }
 
-export function createNote(input: CreateNoteInput): Note | null {
+export function createNote(
+  accountId: number,
+  input: CreateNoteInput,
+): Note | null {
   const current = state();
-  if (!library.getBook(current.library, input.bookId)) return null;
+  if (!getBook(accountId, input.bookId)) return null;
   const id = current.nextNoteId++;
-  current.library = library.createNote(current.library, input, id);
-  return library.getNote(current.library, id);
+  replaceLibrary(
+    accountId,
+    library.createNote(accountLibrary(accountId), input, id),
+  );
+  return getNote(accountId, id);
 }
 
-export function updateNote(id: number, input: UpdateNoteInput): Note | null {
-  const current = state();
-  if (!library.getNote(current.library, id)) return null;
-  current.library = library.updateNote(current.library, id, input);
-  return library.getNote(current.library, id);
+export function updateNote(
+  accountId: number,
+  id: number,
+  input: UpdateNoteInput,
+): Note | null {
+  if (!getNote(accountId, id)) return null;
+  replaceLibrary(
+    accountId,
+    library.updateNote(accountLibrary(accountId), id, input),
+  );
+  return getNote(accountId, id);
 }
 
-export function deleteNote(id: number): boolean {
-  const current = state();
-  if (!library.getNote(current.library, id)) return false;
-  current.library = library.deleteNote(current.library, id);
+export function deleteNote(accountId: number, id: number): boolean {
+  if (!getNote(accountId, id)) return false;
+  replaceLibrary(accountId, library.deleteNote(accountLibrary(accountId), id));
   return true;
 }
 
 export function resetStore(): void {
   globalStore.__bookshelfStore = freshState();
+  resetAuthStore();
 }

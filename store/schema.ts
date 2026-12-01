@@ -1,5 +1,10 @@
 export const STATUSES = ["want-to-read", "reading", "finished"] as const;
 
+export type Account = {
+  id: number;
+  email: string;
+};
+
 export type Status = (typeof STATUSES)[number];
 
 export type Book = {

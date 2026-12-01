@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { LibraryProvider } from "@/store";
+import { SessionGate } from "@/app/session";
+import { SessionProvider } from "@/store/session";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,7 +16,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <LibraryProvider>{children}</LibraryProvider>
+        <SessionProvider>
+          <SessionGate>{children}</SessionGate>
+        </SessionProvider>
       </body>
     </html>
   );

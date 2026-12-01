@@ -75,6 +75,45 @@ function page(value: unknown): number | null {
   return positiveInteger(value, "page");
 }
 
+function email(value: unknown): string {
+  if (typeof value !== "string") fail("email must be a string.");
+  const normalized = value.trim().toLowerCase();
+  if (
+    normalized.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
+  ) {
+    fail("email must be a valid email address.");
+  }
+  return normalized;
+}
+
+function password(value: unknown, minimumLength: number): string {
+  if (typeof value !== "string") fail("password must be a string.");
+  if (value.length < minimumLength) {
+    fail(`password must be at least ${minimumLength} characters.`);
+  }
+  if (value.length > 128) fail("password must be 128 characters or fewer.");
+  return value;
+}
+
+export function parseSignup(value: unknown): {
+  email: string;
+  password: string;
+} {
+  const source = asObject(value);
+  checkKeys(source, ["email", "password"]);
+  return { email: email(source.email), password: password(source.password, 8) };
+}
+
+export function parseSignin(value: unknown): {
+  email: string;
+  password: string;
+} {
+  const source = asObject(value);
+  checkKeys(source, ["email", "password"]);
+  return { email: email(source.email), password: password(source.password, 1) };
+}
+
 export function parseId(value: string, resource: string): number {
   if (!/^[1-9]\d*$/.test(value)) {
     fail(`${resource} id must be a positive integer.`);

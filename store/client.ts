@@ -1,4 +1,6 @@
-import type { Book, Note } from "./schema";
+import type { Account, Book, Note } from "./schema";
+
+export type Credentials = { email: string; password: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -26,6 +28,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   return payload as T;
+}
+
+export function fetchAccount(): Promise<Account> {
+  return request<Account>("/api/auth/me");
+}
+
+export function signUp(input: Credentials): Promise<Account> {
+  return request<Account>("/api/auth/signup", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function signIn(input: Credentials): Promise<Account> {
+  return request<Account>("/api/auth/signin", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function signOut(): Promise<void> {
+  return request<void>("/api/auth/signout", { method: "POST" });
 }
 
 export function fetchBooks(): Promise<Book[]> {
