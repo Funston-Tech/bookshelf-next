@@ -1,58 +1,102 @@
-import type { Library } from "./schema";
+import * as library from "./library";
+import type {
+  Book,
+  CreateBookInput,
+  CreateNoteInput,
+  Library,
+  Note,
+  UpdateBookInput,
+  UpdateNoteInput,
+} from "./schema";
 import { seedLibrary } from "./seed";
-import { readLibrary, writeLibrary } from "./storage";
 
-/**
- * The library as an external store, in the shape `useSyncExternalStore` wants:
- * one snapshot, a set of listeners, and a mutation that replaces the snapshot
- * and writes it back to the browser.
- *
- * `null` means "not read yet". Browser storage does not exist during the server
- * render, so the server snapshot is always null and the real one arrives when a
- * component subscribes.
- */
+type StoreState = {
+  library: Library;
+  nextBookId: number;
+  nextNoteId: number;
+};
 
-let snapshot: Library | null = null;
-const listeners = new Set<() => void>();
+const globalStore = globalThis as typeof globalThis & {
+  __bookshelfStore?: StoreState;
+};
 
-function emit(): void {
-  for (const listener of listeners) listener();
+function nextId(rows: { id: number }[]): number {
+  return rows.reduce((highest, row) => Math.max(highest, row.id), 0) + 1;
 }
 
-export function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-
-  // First subscriber loads the library. React re-reads the snapshot straight
-  // after subscribing, so there is nothing to notify.
-  if (snapshot === null) {
-    snapshot = readLibrary() ?? seedLibrary();
-    writeLibrary(snapshot);
-  }
-
-  return () => {
-    listeners.delete(listener);
+function freshState(): StoreState {
+  const seed = seedLibrary();
+  return {
+    library: seed,
+    nextBookId: nextId(seed.books),
+    nextNoteId: nextId(seed.notes),
   };
 }
 
-export function getSnapshot(): Library | null {
-  return snapshot;
+function state(): StoreState {
+  globalStore.__bookshelfStore ??= freshState();
+  return globalStore.__bookshelfStore;
 }
 
-export function getServerSnapshot(): Library | null {
-  return null;
+export function listBooks(): Book[] {
+  return library.listBooks(state().library);
 }
 
-/** Applies a change, persists the result, and tells React about it. */
-export function update(change: (library: Library) => Library): void {
-  if (snapshot === null) return;
-
-  snapshot = change(snapshot);
-  writeLibrary(snapshot);
-  emit();
+export function getBook(id: number): Book | null {
+  return library.getBook(state().library, id);
 }
 
-/** Test seam: forget everything this module is holding. */
-export function reset(): void {
-  snapshot = null;
-  listeners.clear();
+export function createBook(input: CreateBookInput): Book {
+  const current = state();
+  const id = current.nextBookId++;
+  current.library = library.createBook(current.library, input, id);
+  return library.getBook(current.library, id)!;
+}
+
+export function updateBook(id: number, input: UpdateBookInput): Book | null {
+  const current = state();
+  if (!library.getBook(current.library, id)) return null;
+  current.library = library.updateBook(current.library, id, input);
+  return library.getBook(current.library, id);
+}
+
+export function deleteBook(id: number): boolean {
+  const current = state();
+  if (!library.getBook(current.library, id)) return false;
+  current.library = library.deleteBook(current.library, id);
+  return true;
+}
+
+export function listNotes(bookId?: number): Note[] {
+  return library.listNotes(state().library, bookId);
+}
+
+export function getNote(id: number): Note | null {
+  return library.getNote(state().library, id);
+}
+
+export function createNote(input: CreateNoteInput): Note | null {
+  const current = state();
+  if (!library.getBook(current.library, input.bookId)) return null;
+  const id = current.nextNoteId++;
+  current.library = library.createNote(current.library, input, id);
+  return library.getNote(current.library, id);
+}
+
+export function updateNote(id: number, input: UpdateNoteInput): Note | null {
+  const current = state();
+  if (!library.getNote(current.library, id)) return null;
+  current.library = library.updateNote(current.library, id, input);
+  return library.getNote(current.library, id);
+}
+
+export function deleteNote(id: number): boolean {
+  const current = state();
+  if (!library.getNote(current.library, id)) return false;
+  current.library = library.deleteNote(current.library, id);
+  return true;
+}
+
+export function resetStore(): void {
+  globalStore.__bookshelfStore = freshState();
 }

@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useLibrary } from "@/store";
 
 export default function NewBookPage() {
   const { addBook } = useLibrary();
   const router = useRouter();
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const form = new FormData(event.currentTarget);
@@ -16,10 +19,23 @@ export default function NewBookPage() {
     const author = String(form.get("author") ?? "").trim();
     const status = String(form.get("status") ?? "want-to-read");
 
-    if (!title || !author) return;
+    if (!title || !author) {
+      setError("Title and author are required.");
+      return;
+    }
 
-    addBook({ title, author, status });
-    router.push("/");
+    setIsSaving(true);
+    setError(null);
+    try {
+      await addBook({ title, author, status });
+      router.push("/");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "The book could not be saved.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -53,10 +69,19 @@ export default function NewBookPage() {
           <option value="finished">finished</option>
         </select>
         <div>
-          <button type="submit" className="text-sm underline">
-            Save
+          <button
+            type="submit"
+            disabled={isSaving}
+            className="text-sm underline disabled:text-gray-400"
+          >
+            {isSaving ? "Saving…" : "Save"}
           </button>
         </div>
+        {error ? (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        ) : null}
       </form>
     </main>
   );

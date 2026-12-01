@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useState } from "react";
 import { STATUSES, useLibrary } from "@/store";
 
 export default function BookPage() {
@@ -9,6 +10,9 @@ export default function BookPage() {
   const bookId = Number(params.id);
 
   const { getBook, notesFor, addNote, setStatus } = useLibrary();
+  const [isSaving, setIsSaving] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const book = getBook(bookId);
   if (!book) {
@@ -24,7 +28,7 @@ export default function BookPage() {
 
   const bookNotes = notesFor(book.id);
 
-  function onAddNote(event: React.FormEvent<HTMLFormElement>) {
+  async function onAddNote(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const form = event.currentTarget;
@@ -33,10 +37,37 @@ export default function BookPage() {
     const pageValue = data.get("page");
     const page = pageValue ? Number(pageValue) : null;
 
-    if (!body) return;
+    if (!body) {
+      setError("Note text is required.");
+      return;
+    }
 
-    addNote({ bookId, body, page });
-    form.reset();
+    setIsSaving(true);
+    setError(null);
+    try {
+      await addNote({ bookId, body, page });
+      form.reset();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "The note could not be saved.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function onSetStatus(event: React.ChangeEvent<HTMLSelectElement>) {
+    setIsUpdatingStatus(true);
+    setError(null);
+    try {
+      await setStatus(bookId, event.target.value);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "The status could not be saved.",
+      );
+    } finally {
+      setIsUpdatingStatus(false);
+    }
   }
 
   return (
@@ -51,7 +82,8 @@ export default function BookPage() {
       <div className="mt-6 flex items-center gap-2">
         <select
           value={book.status}
-          onChange={(event) => setStatus(book.id, event.target.value)}
+          onChange={onSetStatus}
+          disabled={isUpdatingStatus}
           className="rounded border border-gray-300 px-2 py-1 text-sm"
         >
           {STATUSES.map((s) => (
@@ -61,6 +93,11 @@ export default function BookPage() {
           ))}
         </select>
       </div>
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-red-600">
+          {error}
+        </p>
+      ) : null}
 
       <h2 className="mt-10 text-lg font-medium">Notes</h2>
       {bookNotes.length === 0 ? (
@@ -83,6 +120,7 @@ export default function BookPage() {
           name="body"
           rows={3}
           placeholder="Add a note"
+          required
           className="w-full rounded border border-gray-300 px-2 py-1 text-sm"
         />
         <div className="flex items-center gap-2">
@@ -90,10 +128,16 @@ export default function BookPage() {
             type="number"
             name="page"
             placeholder="Page"
+            min={1}
+            step={1}
             className="w-24 rounded border border-gray-300 px-2 py-1 text-sm"
           />
-          <button type="submit" className="text-sm underline">
-            Save note
+          <button
+            type="submit"
+            disabled={isSaving}
+            className="text-sm underline disabled:text-gray-400"
+          >
+            {isSaving ? "Saving…" : "Save note"}
           </button>
         </div>
       </form>

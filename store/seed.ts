@@ -1,10 +1,6 @@
 import type { Library } from "./schema";
 
-/**
- * What a first-time visitor sees. There is no seed script to run because there
- * is nothing to run it against — the app writes this into browser storage the
- * first time it loads and it is a normal, editable library from then on.
- */
+/** The shelf starts with a few books whenever the server store is reset. */
 
 const now = new Date("2026-07-22T09:00:00Z");
 

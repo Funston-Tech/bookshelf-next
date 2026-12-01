@@ -1,69 +1,101 @@
-import type { Library, Book, Note } from "./schema";
-
-/**
- * Every change the app can make to the library, as pure functions: they take a
- * library and return a new one. Nothing here reads or writes storage — that is
- * `store/storage.ts` — and nothing here knows about React.
- */
+import type {
+  Book,
+  CreateBookInput,
+  CreateNoteInput,
+  Library,
+  Note,
+  UpdateBookInput,
+  UpdateNoteInput,
+} from "./schema";
 
 function nextId(rows: { id: number }[]): number {
   return rows.reduce((highest, row) => Math.max(highest, row.id), 0) + 1;
 }
 
 export function listBooks(library: Library): Book[] {
-  return [...library.books].sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+  return [...library.books].sort(
+    (a, b) => b.addedAt.localeCompare(a.addedAt) || b.id - a.id,
+  );
 }
 
 export function getBook(library: Library, id: number): Book | null {
   return library.books.find((book) => book.id === id) ?? null;
 }
 
-export function listNotes(library: Library, bookId: number): Note[] {
+export function getNote(library: Library, id: number): Note | null {
+  return library.notes.find((note) => note.id === id) ?? null;
+}
+
+export function listNotes(library: Library, bookId?: number): Note[] {
   return library.notes
-    .filter((note) => note.bookId === bookId)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    .filter((note) => bookId === undefined || note.bookId === bookId)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
 }
 
 export function createBook(
   library: Library,
-  input: { title: string; author: string; status: string },
+  input: CreateBookInput,
+  id = nextId(library.books),
 ): Library {
   const book: Book = {
-    id: nextId(library.books),
-    title: input.title,
-    author: input.author,
-    status: input.status,
-    rating: null,
+    id,
+    ...input,
     addedAt: new Date().toISOString(),
   };
 
   return { ...library, books: [...library.books, book] };
 }
 
+export function updateBook(
+  library: Library,
+  id: number,
+  input: UpdateBookInput,
+): Library {
+  return {
+    ...library,
+    books: library.books.map((book) =>
+      book.id === id ? { ...book, ...input } : book,
+    ),
+  };
+}
+
+export function deleteBook(library: Library, id: number): Library {
+  return {
+    books: library.books.filter((book) => book.id !== id),
+    notes: library.notes.filter((note) => note.bookId !== id),
+  };
+}
+
 export function createNote(
   library: Library,
-  input: { bookId: number; body: string; page: number | null },
+  input: CreateNoteInput,
+  id = nextId(library.notes),
 ): Library {
   const note: Note = {
-    id: nextId(library.notes),
-    bookId: input.bookId,
-    body: input.body,
-    page: input.page,
+    id,
+    ...input,
     createdAt: new Date().toISOString(),
   };
 
   return { ...library, notes: [...library.notes, note] };
 }
 
-export function updateBookStatus(
+export function updateNote(
   library: Library,
   id: number,
-  status: string,
+  input: UpdateNoteInput,
 ): Library {
   return {
     ...library,
-    books: library.books.map((book) =>
-      book.id === id ? { ...book, status } : book,
+    notes: library.notes.map((note) =>
+      note.id === id ? { ...note, ...input } : note,
     ),
+  };
+}
+
+export function deleteNote(library: Library, id: number): Library {
+  return {
+    ...library,
+    notes: library.notes.filter((note) => note.id !== id),
   };
 }
