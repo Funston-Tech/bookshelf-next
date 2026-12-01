@@ -3,21 +3,26 @@ import type { Book, Library, Note } from "./schema";
 /**
  * The only place in the app that touches persistence.
  *
- * Persistence here means `localStorage`: one key, one JSON blob, in whichever
- * browser the reader happened to be using. Nothing is sent anywhere.
+ * Persistence here means `localStorage`: one JSON blob per Clerk user, in
+ * whichever browser the reader happened to be using. Nothing is sent anywhere.
  */
 
-export const STORAGE_KEY = "bookshelf.library.v1";
+export const STORAGE_KEY_PREFIX = "bookshelf.library.v1";
+
+export function libraryStorageKey(userId: string): string {
+  if (!userId) throw new Error("A Clerk user ID is required for storage.");
+  return `${STORAGE_KEY_PREFIX}.${encodeURIComponent(userId)}`;
+}
 
 function isBrowser(): boolean {
   return typeof window !== "undefined" && typeof localStorage !== "undefined";
 }
 
 /** Reads the stored library, or null if there is nothing usable to read. */
-export function readLibrary(): Library | null {
+export function readLibrary(userId: string): Library | null {
   if (!isBrowser()) return null;
 
-  const raw = localStorage.getItem(STORAGE_KEY);
+  const raw = localStorage.getItem(libraryStorageKey(userId));
   if (!raw) return null;
 
   try {
@@ -29,20 +34,20 @@ export function readLibrary(): Library | null {
   }
 }
 
-export function writeLibrary(library: Library): void {
+export function writeLibrary(userId: string, library: Library): void {
   if (!isBrowser()) return;
 
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(library));
+    localStorage.setItem(libraryStorageKey(userId), JSON.stringify(library));
   } catch {
     // Quota exceeded, or storage disabled in this browser. The app keeps
     // working for this session and loses everything on reload.
   }
 }
 
-export function clearLibrary(): void {
+export function clearLibrary(userId: string): void {
   if (!isBrowser()) return;
-  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(libraryStorageKey(userId));
 }
 
 /**

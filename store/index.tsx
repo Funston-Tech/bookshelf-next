@@ -3,12 +3,7 @@
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import * as library from "./library";
 import type { Book, Note } from "./schema";
-import {
-  getServerSnapshot,
-  getSnapshot,
-  subscribe,
-  update,
-} from "./store";
+import { createLibraryStore } from "./store";
 
 export type { Book, Library, Note } from "./schema";
 export { STATUSES, STATUS_LABELS, isStatus } from "./schema";
@@ -37,8 +32,19 @@ export function useLibrary(): LibraryApi {
   return api;
 }
 
-export function LibraryProvider({ children }: { children: React.ReactNode }) {
-  const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+export function LibraryProvider({
+  children,
+  userId,
+}: {
+  children: React.ReactNode;
+  userId: string;
+}) {
+  const store = useMemo(() => createLibraryStore(userId), [userId]);
+  const state = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot,
+  );
 
   const api = useMemo<LibraryApi | null>(() => {
     if (!state) return null;
@@ -47,12 +53,16 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       books: library.listBooks(state),
       getBook: (id) => library.getBook(state, id),
       notesFor: (bookId) => library.listNotes(state, bookId),
-      addBook: (input) => update((current) => library.createBook(current, input)),
-      addNote: (input) => update((current) => library.createNote(current, input)),
+      addBook: (input) =>
+        store.update((current) => library.createBook(current, input)),
+      addNote: (input) =>
+        store.update((current) => library.createNote(current, input)),
       setStatus: (id, status) =>
-        update((current) => library.updateBookStatus(current, id, status)),
+        store.update((current) =>
+          library.updateBookStatus(current, id, status),
+        ),
     };
-  }, [state]);
+  }, [state, store]);
 
   // The server render and the first client render both land here, so there is
   // no mismatch to reconcile — the shelf appears once storage has been read.
